@@ -31,13 +31,19 @@ def _load_model_cfg_from_ckpt(ckpt_path: str) -> Dict | None:
     return model_cfg if isinstance(model_cfg, dict) else None
 
 
-def _build_model_from_dataset(cfg: Dict, ds) -> ConditionalLatentDiT:
+def _build_model_from_dataset(cfg: Dict, ds, checkpoint_conditions: Optional[Dict] = None) -> ConditionalLatentDiT:
     mcfg = cfg.get("model", {})
     condition_shapes = {
         "fc": ds.fc_shape,
         "mri": ds.mri_shape,
+        "video": ds.video_shape,
+        "audio": ds.audio_shape,
         "metadata": ((ds.meta_dim,) if ds.meta_dim > 0 else None),
     }
+    condition_shapes.update(mcfg.get("condition_shapes", {}))
+    conditions = dict(cfg.get("data", {}).get("conditions", {}))
+    if checkpoint_conditions is not None:
+        conditions.update(checkpoint_conditions)
     return ConditionalLatentDiT(
         target_shape=ds.target_shape,
         patch_size=mcfg.get("patch_size", [1, 2, 1]),
@@ -47,13 +53,15 @@ def _build_model_from_dataset(cfg: Dict, ds) -> ConditionalLatentDiT:
         mlp_ratio=float(mcfg.get("mlp_ratio", 4.0)),
         dropout=float(mcfg.get("dropout", 0.0)),
         condition_shapes=condition_shapes,
-        condition_cfg=cfg.get("data", {}).get("conditions", {}),
+        condition_cfg=conditions,
         diversity_cfg=cfg.get("diversity", {}),
         max_time_steps=int(cfg.get("diffusion", {}).get("num_steps", 1000)),
     )
 
 
-def _prepare_condition_inputs(batch: Dict[str, object], device: torch.device) -> Dict[str, Optional[torch.Tensor]]:
+def _prepare_condition_inputs(
+    batch: Dict[str, object], device: torch.device, condition_shapes: Optional[Dict] = None,
+) -> Dict[str, Optional[torch.Tensor]]:
     out: Dict[str, Optional[torch.Tensor]] = {}
     fc = batch.get("fc_cond", None)
     out["fc_cond"] = None if fc is None else fc.to(device=device, dtype=torch.float32, non_blocking=True)
@@ -79,6 +87,14 @@ def _prepare_condition_inputs(batch: Dict[str, object], device: torch.device) ->
     if out["has_audio"] is not None:
         out["has_audio"] = out["has_audio"].to(device=device, dtype=torch.float32, non_blocking=True)
 
+    # A whole split can lack a trained stimulus. Use its learned null input in that case.
+    for name in ("video", "audio"):
+        shape = (condition_shapes or {}).get(name)
+        if shape is not None and out[f"{name}_cond"] is None:
+            size = len(batch["direction_id"])
+            out[f"{name}_cond"] = torch.zeros((size, *shape), device=device, dtype=torch.float32)
+            out[f"has_{name}"] = torch.zeros(size, device=device, dtype=torch.float32)
+
     meta = batch.get("meta_cond", None)
     out["meta_cond"] = None if meta is None else meta.to(device=device, dtype=torch.float32, non_blocking=True)
     out["has_meta"] = batch.get("has_meta", None)
@@ -103,7 +119,7 @@ def _normalize_modalities(modalities: Sequence[str]) -> Set[str]:
         key = str(m).strip().lower()
         if key in {"meta", "metadata"}:
             key = "meta"
-        if key in {"fc", "mri", "meta"}:
+        if key in {"fc", "mri", "video", "audio", "meta"}:
             norm.add(key)
     return norm
 
@@ -123,7 +139,7 @@ def _parse_mode_spec(spec: object) -> Tuple[str, Set[str]]:
 
     raw = str(spec).strip().lower()
     if raw in {"", "full", "all"}:
-        return ("full", {"fc", "mri", "meta"})
+        return ("full", {"fc", "mri", "video", "audio", "meta"})
     if raw in {"none", "null", "uncond", "unconditional"}:
         return ("uncond", set())
     toks = [t for t in re.split(r"[+,_/\s]+", raw) if t]
@@ -160,9 +176,14 @@ def _apply_modality_selection(
         "fc": ("fc_cond", "has_fc"),
         "mri": ("mri_cond", "has_mri"),
         "meta": ("meta_cond", "has_meta"),
+        "video": ("video_cond", "has_video"),
+        "audio": ("audio_cond", "has_audio"),
     }
     for modal, (cond_key, has_key) in mapping.items():
         if modal not in enabled_modalities:
+            if modal in {"video", "audio"} and out.get(cond_key) is not None:
+                out[has_key] = out[cond_key].new_zeros((out[cond_key].shape[0],))
+                continue
             out[cond_key] = None
             out[has_key] = None
     return out
@@ -259,6 +280,7 @@ def main() -> None:
         cfg_dir = os.path.dirname(os.path.abspath(args.config))
         ckpt_path = os.path.abspath(os.path.join(cfg_dir, ckpt_path))
 
+    ckpt_cond = None
     if bool(inf_cfg.get("auto_load_model_config", True)):
         mcfg = _load_model_cfg_from_ckpt(ckpt_path)
         if mcfg is not None:
@@ -294,7 +316,11 @@ def main() -> None:
         collate_fn=collate_batch,
     )
 
-    model = _build_model_from_dataset(cfg, ds).to(device)
+    model = _build_model_from_dataset(cfg, ds, ckpt_cond if isinstance(ckpt_cond, dict) else None).to(device)
+    condition_shapes = cfg.get("model", {}).get("condition_shapes", {})
+    for name in ("video", "audio"):
+        if getattr(ds, f"{name}_shape") is not None and getattr(model, f"{name}_encoder") is None:
+            raise ValueError(f"Received {name} inputs but this checkpoint has no {name} encoder")
     dcfg = cfg.get("diffusion", {})
     diffusion = GaussianDiffusion(
         num_steps=int(dcfg.get("num_steps", 1000)),
@@ -340,9 +366,9 @@ def main() -> None:
             x0 = batch["target_latent"].to(device=device, dtype=torch.float32)
             direction_id = batch["direction_id"].to(device=device, dtype=torch.long)
             bsz = int(x0.shape[0])
-            cond_inputs = _prepare_condition_inputs(batch, device)
+            cond_inputs = _prepare_condition_inputs(batch, device, condition_shapes)
             has_optional_condition = False
-            for key in ("has_mri", "has_meta"):
+            for key in ("has_mri", "has_video", "has_audio", "has_meta"):
                 val = cond_inputs.get(key, None)
                 if val is not None and bool(torch.any(val > 0).item()):
                     has_optional_condition = True
@@ -473,14 +499,20 @@ def main() -> None:
                 direction_full = batch["direction_id"].to(device=device, dtype=torch.long)
                 x0 = x0_full.index_select(0, idx)
                 direction_id = direction_full.index_select(0, idx)
-                cond_inputs = _slice_cond_inputs(_prepare_condition_inputs(batch, device), idx)
+                cond_inputs = _slice_cond_inputs(_prepare_condition_inputs(batch, device, condition_shapes), idx)
 
                 xt_seed = torch.randn_like(x0)
+                # Replay the same posterior draws for each mode, advancing one stream per batch.
+                rng_device = xt_seed.device
+                rng = torch if rng_device.type == "cpu" else getattr(torch, rng_device.type)
+                rng_args = () if rng_device.type == "cpu" else (rng_device,)
+                posterior_state = rng.get_rng_state(*rng_args)
                 per_mode_mse: Dict[str, torch.Tensor] = {}
                 for mode_name, enabled_modalities in modes:
+                    rng.set_rng_state(posterior_state, *rng_args)
                     mode_inputs = _apply_modality_selection(cond_inputs, enabled_modalities)
                     has_optional_condition = False
-                    for key in ("has_mri", "has_meta"):
+                    for key in ("has_mri", "has_video", "has_audio", "has_meta"):
                         val = mode_inputs.get(key, None)
                         if val is not None and bool(torch.any(val > 0).item()):
                             has_optional_condition = True
