@@ -9,13 +9,13 @@ BrainWorld is a research codebase for 4D fMRI representation learning and condit
 
 The repository includes the core code, public config templates, launch scripts, and supporting documentation for training, inference, and further research development.
 
-A MONAI-style baseline is maintained separately in a companion repository, for example `../monai_baseline`.
+A MONAI-style baseline is included under `./monai_baseline`.
 
 ## Framework
 
-![BrainWorld paper Figure 2: framework overview](docs/assets/brainworld-framework.png)
+![BrainWorld paper Figure 1: framework overview](docs/assets/brainworld-framework.png)
 
-**Figure 2. Framework overview.** The structural-dynamic analogy, datasets, preprocessing, and VAE-DiT architecture. Past functional connectivity, sMRI, and optional audiovisual conditions guide latent denoising, while intermediate DiT features support downstream tasks.
+**Figure 1. Framework overview.** The structural-dynamic analogy, datasets, preprocessing, and VAE-DiT architecture. Past functional connectivity, sMRI, and optional audiovisual conditions guide latent denoising, while intermediate DiT features support downstream tasks.
 
 ## [Preceding Work](https://github.com/REDMAO4869/Brain-DiT)
 
@@ -37,16 +37,14 @@ More of our work can be found at [**fMRI Atlas**](https://www.fmriatlas.com/).
 
 ## Repository Layout
 
-- `vae/`
+- `brainworld/vae/`
   - VAE training, latent extraction, and decoding code
-- `dit/`
+- `brainworld/dit/`
   - Conditional DiT training and inference code
 - `configs/`
   - Public config templates
 - `scripts/`
   - Common launch scripts
-- `manifests/`
-  - Data manifest templates and examples
 - `weights/`
   - Checkpoint notes and placeholder paths
 - `docs/`
@@ -89,10 +87,9 @@ Recommended checkpoint paths:
 - `weights/vae/best.pt`
 - `weights/dit/best.pt`
 
-For checkpoint download and distribution details, see `docs/weight_distribution.md`.
+For checkpoint download and distribution details, see `docs/weights.md`.
 
 ## Notes
 
 - `configs/` provides public config templates
-- `manifests/` provides data manifest templates and examples
 - `outputs/` stores runtime results
