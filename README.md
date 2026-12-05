@@ -74,10 +74,10 @@ In short:
 You can run the main Python entrypoints directly:
 
 ```bash
-python vae/train_wf_vae.py --config configs/vae/wf_vae_train_spatial_only.json
-python vae/extract_wf_latents.py --config configs/vae/wf_vae_extract_spatial_only_train.json
-python dit/train_cond_dit.py --config configs/dit/cond_dit_train_spatial_only_public.json
-python dit/infer_cond_dit.py --config configs/dit/cond_dit_infer_public.json
+python -m brainworld.vae.train --config configs/vae/train.template.json
+python -m brainworld.vae.extract --config configs/vae/extract.template.json
+python -m brainworld.dit.train --config configs/dit/train.template.json
+python -m brainworld.dit.infer --config configs/dit/infer.template.json
 ```
 
 You can also use the launch scripts under `scripts/`.
