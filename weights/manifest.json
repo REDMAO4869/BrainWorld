@@ -9,7 +9,7 @@
     "size_bytes": 42823140,
     "config": "configs/vae/train.template.json",
     "expected_output_shape": "T,L,D,H,W from extraction",
-    "notes": "Recommended public VAE checkpoint prepared from the spatial-only route."
+    "notes": "Historical spatial-only VAE checkpoint saved at epoch 1."
   },
   {
     "name": "brainworld_dit_recommended_best",
@@ -21,6 +21,6 @@
     "size_bytes": 1373283877,
     "config": "configs/dit/train.template.json",
     "expected_output_shape": "T,L,D,H,W latent target",
-    "notes": "Recommended public DIT checkpoint prepared for conditional inference and generation."
+    "notes": "Conditional DiT checkpoint for inference and generation."
   }
 ]

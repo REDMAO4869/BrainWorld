@@ -82,11 +82,6 @@ You can also use the launch scripts under `scripts/`.
 
 ## Weights
 
-Recommended checkpoint paths:
-
-- `weights/vae/best.pt`
-- `weights/dit/best.pt`
-
 For checkpoint download and distribution details, see `docs/weights.md`.
 
 ## Notes
