@@ -82,7 +82,7 @@ You can also use the launch scripts under `scripts/`.
 
 ## Weights
 
-The BrainWorld VAE and MONAI baseline checkpoints are available on [Hugging Face](https://huggingface.co/BrainDiT/BrainWorld/tree/main). The MONAI DiT checkpoint uses the matching historical DiT3D implementation.
+The BrainWorld VAE and MONAI baseline checkpoints are available on [Hugging Face](https://huggingface.co/BrainDiT/BrainWorld/tree/main).
 
 ## Notes
 
